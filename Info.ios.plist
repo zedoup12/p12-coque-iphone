@@ -24,12 +24,7 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<!-- domaines de l'app : active les service workers dans l'app (musique gardée sur l'iPhone, écoute PC éteint) -->
-	<key>WKAppBoundDomains</key>
-	<array>
-		<string>p12stream.fr</string>
-		<string>www.p12stream.fr</string>
-	</array>
+	<!-- pas de WKAppBoundDomains : sans « limit_navigations_to_app_bound_domains », iOS bloque inject.js et tout le pont natif -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
