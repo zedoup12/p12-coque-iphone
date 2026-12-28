@@ -1,0 +1,56 @@
+name: Appli iPhone
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: iphone
+  cancel-in-progress: true
+jobs:
+  iphone:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+      - run: brew install xcodegen || true
+      - run: npm install -g @tauri-apps/cli@^2
+      - run: pip3 install --break-system-packages pyyaml || pip3 install pyyaml
+
+      - name: Projet Xcode + lecteur Swift + MPVKit
+        run: |
+          set -eo pipefail
+          tauri ios init --ci
+          tauri icon icons/app-icon.png
+          python3 scripts/patch_ios_project.py 1.0.0 # version de MPVKit, à changer à la main
+          cd gen/apple && xcodegen generate
+
+      - name: Compilation (non signée, atvloadly signe à l'installation)
+        # l'export final échoue faute de signature : l'appli est prise juste avant, et vérifiée à l'étape suivante
+        run: tauri ios build --ci --export-method debugging || echo "export non signé"
+
+      - name: Paquet .ipa
+        run: |
+          set -eo pipefail
+          APP=$(find gen/apple/build -name "*.app" -path "*Applications*" | head -1)
+          [ -n "$APP" ] || APP=$(find gen/apple/build -name "*.app" | head -1)
+          test -n "$APP"
+          BIN="$APP/$(plutil -extract CFBundleExecutable raw "$APP/Info.plist")"
+          grep -qa P12NativeLauncher "$BIN"
+          grep -qa __p12airplay "$BIN"
+          plutil -p "$APP/Info.plist"
+          plutil -extract NSBonjourServices json -o - "$APP/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = fr.p12stream.client
+          test "$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")" = "$(node -p 'require("./tauri.conf.json").version')"
+          mkdir -p dist/Payload && cp -R "$APP" dist/Payload/
+          rm -rf dist/Payload/*.app/_CodeSignature dist/Payload/*.app/embedded.mobileprovision
+          (cd dist && zip -qry P12Stream-ios.ipa Payload)
+          ls -la dist
+
+      - name: Publier le fichier
+        run: gh release create "iphone-${{ github.run_number }}" dist/P12Stream-ios.ipa --title "P12Stream iPhone $(node -p 'require("./tauri.conf.json").version')" --notes "Fichier non signé, iOS 17 et plus."

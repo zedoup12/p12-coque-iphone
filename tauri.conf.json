@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "P12Stream",
+  "version": "0.2.0",
+  "identifier": "fr.p12stream.client",
+  "build": {
+    "frontendDist": "assets"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/icon.png",
+      "icons/128x128.png"
+    ],
+    "iOS": {
+      "minimumSystemVersion": "17.0"
+    }
+  }
+}
