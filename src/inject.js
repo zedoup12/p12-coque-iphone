@@ -61,7 +61,7 @@
     const d = await r.json().catch(() => null);
     if (!d) return;
     const e = d.expire || (info.expires ? Date.parse(info.expires) / 1000 : 0);
-    if (!e || e === fin) return;
+    if (e * 1000 < Date.now() || e === fin) return; // date passée alors que l'appli s'ouvre : elle est périmée, pas l'appli
     fin = e;
     invoke('remind', { expire: e }).catch(() => {});
     const h = Math.floor((e - Date.now() / 1000) / 3600);
