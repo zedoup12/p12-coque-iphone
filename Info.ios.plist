@@ -24,7 +24,7 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<!-- pas de WKAppBoundDomains : sans « limit_navigations_to_app_bound_domains », iOS bloque inject.js et tout le pont natif -->
+	<!-- pas de liste de domaines Apple « app-bound » : voir app_bound() dans src/lib.rs -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

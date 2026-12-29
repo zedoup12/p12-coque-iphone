@@ -1,6 +1,6 @@
 [package]
 name = "p12client"
-version = "0.2.0"
+version = "0.2.2"
 edition = "2021"
 description = "Application iPhone P12Stream : interface du site + lecteur vidéo libmpv"
 

@@ -94,6 +94,13 @@ fn relay_spawn(app: tauri::AppHandle) {
     }).ok();
 }
 
+/// Info.plist déclare-t-il WKAppBoundDomains ? (absent aujourd'hui ; l'ajouter permettra la musique gardée hors ligne, sans recompiler)
+fn app_bound() -> bool {
+    let plist = std::env::current_exe().ok().and_then(|p| std::fs::read(p.parent()?.join("Info.plist")).ok()).unwrap_or_default();
+    let key = b"WKAppBoundDomains";
+    plist.windows(key.len()).any(|w| w == key)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // une télé qui raccroche en pleine vidéo ne doit pas fermer l'appli (signal SIGPIPE ignoré, comme dans tout programme Rust)
@@ -108,6 +115,8 @@ pub fn run() {
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(SERVER.parse()?))
                 .initialization_script(include_str!("inject.js"))
+                // les deux vont ensemble, sinon iOS bloque inject.js : on suit ce que dit Info.plist
+                .limit_navigations_to_app_bound_domains(app_bound())
                 .build()?;
             relay_spawn(app.handle().clone());
             Ok(())
