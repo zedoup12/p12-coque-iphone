@@ -73,6 +73,12 @@ async fn app_info(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || mobile::info(&app)).await.map_err(|e| e.to_string())
 }
 
+/// Alertes « allume le PC » avant l'arrêt de l'appli
+#[tauri::command]
+async fn remind(app: tauri::AppHandle, expire: f64) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || mobile::remind(&app, expire)).await.map_err(|e| e.to_string())?
+}
+
 /// Ouvre une adresse dans le navigateur ou l'appli qui convient
 #[tauri::command]
 async fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
@@ -98,7 +104,7 @@ pub fn run() {
     }
     tauri::Builder::default()
         .plugin(mobile::plugin())
-        .invoke_handler(tauri::generate_handler![native_play, app_info, open_url, discord_profile])
+        .invoke_handler(tauri::generate_handler![native_play, app_info, open_url, discord_profile, remind])
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(SERVER.parse()?))
                 .initialization_script(include_str!("inject.js"))

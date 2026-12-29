@@ -5,7 +5,7 @@ fn main() {
         ios_bridge();
     }
     tauri_build::try_build(
-        tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&["native_play", "app_info", "open_url", "discord_profile"])),
+        tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&["native_play", "app_info", "open_url", "discord_profile", "remind"])),
     )
     .expect("tauri-build");
 }

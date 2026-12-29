@@ -5,9 +5,11 @@
 import Foundation
 import Tauri
 import UIKit
+import UserNotifications
 import WebKit
 
 struct OpenUrlArgs: Decodable { let url: String }
+struct RemindArgs: Decodable { let expire: Double }
 struct AwakeArgs: Decodable { let on: Bool }
 struct SearchArgs: Decodable { let ms: Int }
 struct CastFound: Encodable { let ip: String; let port: Int; let txt: [String: String] }
@@ -116,6 +118,14 @@ class P12PlayerPlugin: Plugin {
     invoke.resolve(out)
   }
 
+  /// Compte à rebours avant l'arrêt de l'appli : relancé à chaque ouverture avec la vraie date de fin (donnée par le serveur,
+  /// car un renouvellement ne change pas le fichier de signature de l'appli). Alertes locales : elles partent même PC éteint.
+  @objc public func remind(_ invoke: Invoke) throws {
+    let end = Date(timeIntervalSince1970: try invoke.parseArgs(RemindArgs.self).expire)
+    Reminder.plan(end)
+    invoke.resolve()
+  }
+
   /// Ouvre une adresse hors de l'appli
   @objc public func openUrl(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(OpenUrlArgs.self)
@@ -129,6 +139,32 @@ class P12PlayerPlugin: Plugin {
 @_cdecl("init_plugin_p12player")
 func initPlugin() -> Plugin {
   return P12PlayerPlugin()
+}
+
+enum Reminder {
+  static let steps: [(id: String, hours: Double, title: String)] = [
+    ("p12-fin-48", 48, "P12Stream s'arrête dans 2 jours"),
+    ("p12-fin-24", 24, "P12Stream s'arrête demain"),
+    ("p12-fin-4", 4, "P12Stream s'arrête dans 4 heures"),
+  ]
+  static func plan(_ end: Date) {
+    let center = UNUserNotificationCenter.current()
+    center.requestAuthorization(options: [.alert, .sound]) { ok, _ in
+      center.removePendingNotificationRequests(withIdentifiers: steps.map { $0.id })
+      center.removeDeliveredNotifications(withIdentifiers: steps.map { $0.id })
+      // date absurde (plus de 8 jours) : on ne prévoit rien plutôt qu'une fausse alerte
+      guard ok, end.timeIntervalSinceNow < 8 * 86_400 else { return }
+      for s in steps {
+        let wait = end.timeIntervalSinceNow - s.hours * 3600
+        guard wait > 60 else { continue }
+        let c = UNMutableNotificationContent()
+        c.title = s.title
+        c.body = "Allume le PC de la maison et garde cet iPhone sur le Wi-Fi, déverrouillé. Le renouvellement se fait tout seul."
+        c.sound = .default
+        center.add(UNNotificationRequest(identifier: s.id, content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
+      }
+    }
+  }
 }
 
 enum SigningInfo {

@@ -51,6 +51,9 @@ pub fn chromecasts(app: &AppHandle, ms: u64) -> Vec<Value> {
 /// Écran gardé allumé pendant que l'iPhone sert de passage vers une télé
 pub fn awake(app: &AppHandle, on: bool) { let _ = call(app, "awake", json!({ "on": on })); }
 
+/// Alertes « allume le PC » 2 jours, 1 jour et 4 heures avant la fin (secondes depuis 1970) ; remplace les précédentes
+pub fn remind(app: &AppHandle, expire: f64) -> Result<(), String> { call(app, "remind", json!({ "expire": expire })).map(|_| ()) }
+
 pub fn info(app: &AppHandle) -> Value {
     let mut v = call(app, "info", json!({})).unwrap_or_else(|_| json!({}));
     v["platform"] = "ios".into();

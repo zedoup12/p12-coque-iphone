@@ -48,23 +48,40 @@
     if (typeof toast === 'function') toast('Touche le bouton AirPlay du lecteur pour choisir ta télé');
   };
 
-  // Signature gratuite : 7 jours. atvloadly la renouvelle à la maison ; prévenu ici s'il n'a pas pu.
-  setTimeout(async () => {
+  // Signature gratuite : 7 jours, renouvelée par le PC de la maison. Le renouvellement ne change pas le fichier de signature
+  // gardé dans l'appli : la vraie date vient du serveur (à qui le PC la donne). À chaque ouverture et à chaque retour dans
+  // l'appli, le compte à rebours repart de cette date (alertes 2 jours, 1 jour et 4 heures avant, même PC éteint).
+  let fin = 0;
+  async function compte() {
     let info = {};
     try { info = await invoke('app_info'); } catch (e) { return; }
-    if (info.hoursLeft == null || info.hoursLeft > 20) return;
+    let r;
+    try { r = await fetch('/api/iphones/fin?build=' + encodeURIComponent(info.build || ''), { headers: { 'x-p12-profile': (typeof state !== 'undefined' && state.profile && state.profile.id) || '' } }); } catch (e) { return; }
+    if (!r.ok) return; // serveur muet : les alertes déjà prévues restent en place
+    const d = await r.json().catch(() => null);
+    if (!d) return;
+    const e = d.expire || (info.expires ? Date.parse(info.expires) / 1000 : 0);
+    if (!e || e === fin) return;
+    fin = e;
+    invoke('remind', { expire: e }).catch(() => {});
+    const h = Math.floor((e - Date.now() / 1000) / 3600);
+    if (h <= 48) bandeau(h);
+  }
+  setTimeout(compte, 6000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(compte, 2000); });
+  function bandeau(h) {
     const b = document.createElement('div');
     b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 10px);z-index:99999;max-width:88vw;display:flex;gap:10px;align-items:center;' +
       'background:rgba(20,22,30,.94);color:#fff;padding:10px 14px;border-radius:14px;font:600 14px -apple-system,system-ui;box-shadow:0 8px 30px rgba(0,0,0,.5)';
     const t = document.createElement('span');
-    t.textContent = `L'appli expire dans ${Math.max(0, info.hoursLeft)} h : garde l'iPhone déverrouillé à la maison, PC allumé.`;
+    t.textContent = `L'appli s'arrête dans ${h > 36 ? '2 jours' : Math.max(0, h) + ' h'} : allume le PC de la maison et garde l'iPhone déverrouillé, sur le Wi-Fi.`;
     const x = document.createElement('button');
     x.textContent = '✕'; x.setAttribute('aria-label', 'Fermer');
     x.style.cssText = 'border:0;background:none;color:#9aa1ad;font-size:18px;padding:8px';
     x.onclick = () => b.remove();
     b.append(t, x);
     document.body.appendChild(b);
-  }, 2500);
+  }
 
   // Profil ouvert (et son jeton) : droits du relais vers les télés. Envoyé au changement, et toutes les 30 s.
   let sent = '', at = 0;
