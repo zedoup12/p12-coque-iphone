@@ -24,7 +24,11 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<!-- pas de liste de domaines Apple « app-bound » : voir app_bound() dans src/lib.rs -->
+	<!-- autorise le cache hors ligne du site (service worker) ; va avec app_bound() dans src/lib.rs, sinon iOS bloque inject.js -->
+	<key>WKAppBoundDomains</key>
+	<array>
+		<string>p12stream.fr</string>
+	</array>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

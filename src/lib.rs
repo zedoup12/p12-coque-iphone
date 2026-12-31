@@ -94,7 +94,7 @@ fn relay_spawn(app: tauri::AppHandle) {
     }).ok();
 }
 
-/// Info.plist déclare-t-il WKAppBoundDomains ? (absent aujourd'hui ; l'ajouter permettra la musique gardée hors ligne, sans recompiler)
+/// Info.plist déclare-t-il WKAppBoundDomains ? (depuis la 0.2.4 : cache du site et musique gardée, serveur coupé ; le retirer du paquet suffit pour revenir en arrière)
 fn app_bound() -> bool {
     let plist = std::env::current_exe().ok().and_then(|p| std::fs::read(p.parent()?.join("Info.plist")).ok()).unwrap_or_default();
     let key = b"WKAppBoundDomains";
