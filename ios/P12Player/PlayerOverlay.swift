@@ -4,10 +4,10 @@
 import SwiftUI
 import UIKit
 
-private let gold = Color(red: 231 / 255, green: 183 / 255, blue: 95 / 255)
-
 enum PlayerSheet: String, Identifiable {
-  case audio, subs, image, sound, playback, info
+  case menu, av, eps, speed, sleep, advanced // menus simples (Menus.swift)
+  case audio, subs, image, sound, playback, info // réglages avancés
+  var simple: Bool { [.menu, .av, .eps, .speed, .sleep, .advanced].contains(self) }
   var id: String { rawValue }
 }
 
@@ -21,6 +21,7 @@ struct PlayerOverlay: View {
   @State private var dragBase = 0.0
   @State private var gestureHint: String? = nil
   @State private var filled = false
+  private var accent: Color { accentOf(model.request.category ?? model.lec.cat) }
 
   var body: some View {
     GeometryReader { geo in
@@ -31,17 +32,29 @@ struct PlayerOverlay: View {
         if model.locked { lockBadge }
         overlays
         if let t = model.toast ?? gestureHint { toastView(t) }
+        if !model.notes.isEmpty && !model.locked {
+          HStack { Spacer(); VStack { NotesView(model: model, accent: accent); Spacer() } }
+            .padding(.top, 74).padding(.trailing, 28)
+        }
         if let s = sheet {
           // panneau latéral dans le lecteur (pas de feuille système : pas de conflit avec le centre de contrôle)
           Color.black.opacity(0.35).contentShape(Rectangle())
             .onTapGesture { closePanel() }
             .transition(.opacity)
-          HStack(spacing: 0) {
-            Spacer(minLength: 0)
-            sidePanel(s, geo.size)
+          if s.simple {
+            VStack { Spacer(minLength: 0); HStack { Spacer(minLength: 0); SimplePanel(model: model, sheet: $sheet, accent: accent)
+              .frame(width: s == .eps ? geo.size.width - 56 : min(380, geo.size.width * 0.6)).frame(maxHeight: s == .eps ? 230 : geo.size.height - 40, alignment: .bottom) } }
+              .padding(.trailing, 28).padding(.bottom, 20)
+              .transition(.move(edge: .bottom).combined(with: .opacity))
+          } else {
+            HStack(spacing: 0) {
+              Spacer(minLength: 0)
+              sidePanel(s, geo.size)
+            }
+            .transition(.move(edge: .trailing).combined(with: .opacity))
           }
-          .transition(.move(edge: .trailing).combined(with: .opacity))
         }
+        if model.still != nil { StillView(model: model, accent: accent).transition(.opacity) }
       }
       .animation(.spring(response: 0.32, dampingFraction: 0.86), value: sheet)
     }
@@ -123,12 +136,11 @@ struct PlayerOverlay: View {
           circleButton("chevron.down") { model.close() }
           VStack(alignment: .leading, spacing: 2) {
             Text(model.title).font(.system(size: 18, weight: .semibold)).lineLimit(1)
-            if let n = model.sleepAt { Text("Pause à \(n.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(gold) }
+            if model.sleepAt != nil || model.sleepEnd { Text("Arrêt automatique : \(model.sleepName)").font(.caption).foregroundStyle(accent) }
           }
           Spacer()
           circleButton("airplayvideo") { model.airplay() }
           circleButton("lock") { withAnimation { model.locked = true; model.controlsVisible = false } }
-          circleButton("info.circle") { sheet = .info }
         }
         .padding(.horizontal, 28).padding(.top, 18)
         Spacer()
@@ -144,13 +156,11 @@ struct PlayerOverlay: View {
           SeekBar(model: model)
           HStack(spacing: 6) {
             Text("\(clock(model.scrubTime ?? model.position)) / \(clock(model.duration))").font(.system(size: 14, weight: .medium).monospacedDigit())
-            if model.speed != 1 { Text(String(format: "×%.2g", model.speed)).font(.caption.bold()).foregroundStyle(gold) }
             Spacer()
-            pill("Audio", "waveform") { sheet = .audio }
-            pill("Sous-titres", "captions.bubble") { sheet = .subs }
-            pill("Image", "photo.tv") { sheet = .image }
-            pill("Son", "slider.vertical.3") { sheet = .sound }
-            pill("Lecture", "speedometer") { sheet = .playback }
+            if model.eps.count > 1 { pill("Épisodes", "rectangle.stack") { sheet = .eps } }
+            pill("Audio et sous-titres", "captions.bubble") { model.refreshTracks(); sheet = .av }
+            pill(times(model.speed), "speedometer") { sheet = .speed }
+            pill("Réglages", "slider.horizontal.3") { sheet = .menu }
             if model.next != nil { pill("Suivant", "forward.end.fill") { model.playNext() } }
           }
         }
@@ -175,18 +185,16 @@ struct PlayerOverlay: View {
         }
         if let left = model.nextCountdown, let n = model.next, !model.locked {
           VStack(alignment: .leading, spacing: 8) {
-            Text("Épisode suivant").font(.caption).foregroundStyle(gold)
-            Text(cleanName(n.name)).font(.headline).lineLimit(2)
-            ProgressView(value: 10 - left, total: 10).tint(gold)
-            HStack {
-              Button { model.playNext() } label: {
-                Text("Lire (\(Int(left.rounded(.up))))").bold().padding(.horizontal, 14).padding(.vertical, 8).background(gold, in: Capsule()).foregroundStyle(.black)
-              }
-              Button("Annuler") { model.cancelNext() }.foregroundStyle(.white)
+            MenuTitle(text: "Épisode suivant")
+            Text(n.ep?.episode.map { "S\(n.ep?.season ?? 1) · Ép. \($0)" + ((n.epFr ?? n.epTitle).map { " · " + $0 } ?? "") } ?? cleanName(n.name)).font(.headline).lineLimit(2)
+            ProgressView(value: min(10, max(0, 10 - left)), total: 10).tint(accent)
+            HStack(spacing: 10) {
+              GlassButton(title: "Lire maintenant (\(Int(left.rounded(.up))))", fill: accent) { model.touched(); model.playNext() }
+              GlassButton(title: "Annuler") { model.touched(); model.cancelNext() }
             }
           }
-          .padding(18).frame(width: 320)
-          .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+          .padding(18).frame(width: 330)
+          .glass(accent)
           .transition(.move(edge: .trailing).combined(with: .opacity))
         }
       }
@@ -197,7 +205,7 @@ struct PlayerOverlay: View {
   }
 
   private var spinner: some View {
-    ProgressView().controlSize(.large).tint(gold).scaleEffect(1.4).allowsHitTesting(false)
+    ProgressView().controlSize(.large).tint(accent).scaleEffect(1.4).allowsHitTesting(false)
   }
 
   private var lockBadge: some View {
@@ -245,7 +253,7 @@ struct PlayerOverlay: View {
   }
 
   // ------------------------------------------------------------------ panneaux
-  private func closePanel() { sheet = nil }
+  private func closePanel() { withAnimation { sheet = sheet?.simple == false ? .advanced : nil } }
 
   private func sidePanel(_ s: PlayerSheet, _ size: CGSize) -> some View {
     NavigationStack {
@@ -278,6 +286,7 @@ struct PlayerOverlay: View {
     case .sound: SoundPanel(model: model)
     case .playback: PlaybackPanel(model: model, settings: settings)
     case .info: InfoPanel(model: model)
+    default: EmptyView()
     }
   }
 }
@@ -309,7 +318,7 @@ struct SeekBar: View {
         ForEach(model.chapters.indices, id: \.self) { i in
           if model.chapters[i].time > 1 { Rectangle().fill(.black.opacity(0.6)).frame(width: 2, height: dragging ? 8 : 5).offset(x: x(model.chapters[i].time)) }
         }
-        Capsule().fill(gold).frame(width: x(shown), height: dragging ? 8 : 5)
+        Capsule().fill(accentOf(model.request.category ?? model.lec.cat)).frame(width: x(shown), height: dragging ? 8 : 5)
         Circle().fill(.white).frame(width: dragging ? 22 : 14, height: dragging ? 22 : 14).offset(x: x(shown) - (dragging ? 11 : 7))
         if dragging, let t = model.scrubTime {
           preview(t).offset(x: min(max(0, x(t) - 90), w - 180), y: -86)

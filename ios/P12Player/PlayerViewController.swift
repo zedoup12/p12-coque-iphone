@@ -37,6 +37,34 @@ final class PlayerModel: ObservableObject {
   @Published var locked = false
   @Published var chapters: [(title: String, time: Double)] = []
   @Published var ab: (Double?, Double?) = (nil, nil)
+  // automatismes (Memoire.swift)
+  @Published var lec = Lec()
+  @Published var notes: [PNote] = []
+  @Published var eps: [EpInfo] = []
+  @Published var epArt: [String: UIImage] = [:]
+  @Published var still: Date? = nil
+  @Published var stillLeft = 90
+  @Published var sleepEnd = false
+  var sleepSaid = false
+  var chain = 0
+  var lecKnown = false
+  var followed = false // choix repris de l'épisode précédent
+  var wantBack = true
+  var startedAt = 0.0
+  var syncAt: Date? = nil
+  var lowAt: Date? = nil
+  var quiet = false
+  var quietBack: Int? = nil
+  var quietBusy = false
+  var noQuiet = false
+  var eased = false
+  var jerkAt = Date()
+  var jerkWas: (Int, Double)? = nil
+  var jerkBad = 0
+  var afNow = ""
+  var tracksDone: Bool { tracksApplied }
+  var suspended: Bool { suspendedVid != nil }
+  var serverHasFull: Bool { (serverTracks ?? nil)?.hasFullSub == true }
 
   private var loadingSheets = Set<Int>()
   private var serverTracks: ServerTracks?? = nil // nil = pas encore reçu
@@ -60,6 +88,7 @@ final class PlayerModel: ObservableObject {
     self.onClose = onClose
     mpv.onEvent = { [weak self] id in self?.event(id) }
     timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
+    applyTuned()
     load(request)
     scheduleHide()
   }
@@ -71,14 +100,25 @@ final class PlayerModel: ObservableObject {
     loaded = false; buffering = true; tracksApplied = false; serverTracks = nil; loadStart = Date()
     segments = nil; next = nil; nextCountdown = nil; nextCardStart = nil; nextCancelled = false; introSkipped = false; recapSkipped = false; slowTold = false
     trick = nil; trickSheets = [:]; loadingSheets = []; ab = (nil, nil)
+    lec.keep = nil; lec.back = nil; lec.time = nil; lecKnown = false; notes = []; eps = []; epArt = [:]; still = nil
+    syncAt = nil; lowAt = nil; quiet = false; quietBack = nil; quietBusy = false; noQuiet = false; jerkWas = nil; jerkBad = 0; startedAt = 0
     mpv.set("ab-loop-a", "no"); mpv.set("ab-loop-b", "no")
     mpv.set("force-media-title", title)
     let fileId = r.fileId
     Task { @MainActor in
       let start: Double
       if let s = r.start { start = s } else { start = await api.savedPosition(fileId) ?? 0 }
+      startedAt = start
       mpv.set("start", String(start))
       mpv.command(["loadfile", api.stream(fileId), "replace"])
+    }
+    Task { @MainActor in
+      let l = await api.lecteur(fileId)
+      guard request.fileId == fileId else { return }
+      received(l)
+      applyTracksIfReady()
+      let e = await api.episodes(fileId)
+      if request.fileId == fileId { eps = e }
     }
     Task { @MainActor in
       let t = await api.tracks(fileId)
@@ -109,13 +149,16 @@ final class PlayerModel: ObservableObject {
   private func applyTracksIfReady() {
     guard loaded, !tracksApplied else { return }
     let waited = Date().timeIntervalSince(loadStart) > 4
-    guard serverTracks != nil || waited else { return }
+    guard serverTracks != nil && lecKnown || waited else { return }
     let t = serverTracks ?? nil
     if let t = t, t.sideSub { mpv.addSideSub(api.sideSub(request.fileId, t), audioIsFrench: t.audioIsFrench) }
     mpv.applyInitialTracks(serverAudio: t?.audio, keep: keepChoice)
     mpv.set("sub-delay", t?.subOffset ?? 0)
     tracksApplied = true
     refreshTracks()
+    memoryReady()
+    refreshTracks()
+    applyAf()
   }
 
   func refreshTracks() {
@@ -160,6 +203,8 @@ final class PlayerModel: ObservableObject {
     buffering = mpv.flag("paused-for-cache") || mpv.flag("seeking") && mpv.flag("paused-for-cache")
     speed = mpv.double("speed")
     volume = mpv.double("volume")
+    autoTick()
+    if closed || still != nil { return }
     let s = Settings.shared
     // récap et intro : saut automatique si demandé (réglage du profil ou du lecteur), une seule fois chacun ; sinon bouton
     if segments?.auto == true || s.autoSkipIntro, !paused, let k = skippable, !k.done {
@@ -168,19 +213,20 @@ final class PlayerModel: ObservableObject {
     }
     // épisode suivant : compte à rebours au générique (ou 40 s avant la fin)
     let credits = segments?.credits?.start ?? (duration - 40)
-    if next != nil, s.autoNext, !nextCancelled, duration > 60, position >= credits {
+    if next != nil, autoNext, !sleepEnd, !nextCancelled, duration > 60, position >= credits {
       let t0 = nextCardStart ?? Date()
       nextCardStart = t0
+      if paused { nextCardStart = t0.addingTimeInterval(0.25) } // en pause, le décompte attend
       let left = 10 - Date().timeIntervalSince(t0)
       nextCountdown = max(0, left)
-      if left <= 0 { playNext(); return }
+      if left <= 0 { chainNext(); return }
     } else if position < credits {
       nextCardStart = nil; nextCountdown = nil
     }
     if mpv.flag("eof-reached") {
-      if next != nil && s.autoNext && !nextCancelled { playNext(); return }
+      if sleepEnd { close(); return }
+      if next != nil && autoNext && !nextCancelled { chainNext(); return }
     }
-    if let at = sleepAt, Date() >= at { sleepAt = nil; mpv.set("pause", true); show(toast: "Minuterie : lecture en pause") }
     if Date().timeIntervalSince(lastSave) > 10 { saveProgress(); lastSave = Date() }
     MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
     MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] = paused ? 0 : speed
@@ -211,7 +257,7 @@ final class PlayerModel: ObservableObject {
     show(toast: "Sous-titres : " + (id.flatMap { i in tracks.first { $0.id == i }?.label } ?? "désactivés"))
   }
   func selectSecondary(_ id: Int?) { if let id = id { mpv.set("secondary-sid", id) } else { mpv.set("secondary-sid", "no") }; secondarySid = id }
-  func setSpeed(_ v: Double) { mpv.set("speed", v); speed = v; show(toast: String(format: "Vitesse ×%.2g", v)) }
+  func setSpeed(_ v: Double) { mpv.set("speed", v); speed = v; keep(speed: v); show(toast: v == 1 ? "Vitesse normale" : "Vitesse " + times(v)) }
   func cancelNext() { nextCancelled = true; nextCountdown = nil }
   func abLoop() {
     switch ab {
@@ -223,12 +269,19 @@ final class PlayerModel: ObservableObject {
 
   func playNext() {
     guard let n = next else { return }
-    saveProgress()
     let all = mpv.tracks()
     let al = all.first { $0.type == "audio" && $0.id == aid }?.lang ?? ""
     let sl = sid.flatMap { s in all.first { $0.type == "sub" && $0.id == s }?.lang } ?? "no"
-    keepChoice = (al, sl)
-    load(PlayRequestArgs(fileId: n.id, name: n.name, category: request.category, title: nil, poster: request.poster, start: 0, profileId: request.profileId, ptoken: request.ptoken))
+    // une langue choisie à la main est déjà retenue pour la série ; sinon, les mêmes pistes que cet épisode
+    let sub = mpv.tracks().first { $0.type == "sub" && $0.id == sid }
+    playFile(id: n.id, name: n.name, title: n.show.flatMap { s in n.ep?.episode.map { "\(s) – S\(n.ep?.season ?? 1) · Ép. \($0)" } }, start: 0, choice: lec.keep == nil && !quiet && sub?.isForced != true ? (al, sl) : nil)
+  }
+  func playFile(id: String, name: String, title: String?, start: Double?, choice: (audio: String, sub: String)? = nil) {
+    saveProgress()
+    keepChoice = choice
+    followed = choice != nil
+    wantBack = start == nil
+    load(PlayRequestArgs(fileId: id, name: name, category: request.category, title: title, poster: request.poster, start: start, profileId: request.profileId, ptoken: request.ptoken))
   }
 
   func saveProgress() { api.saveProgress(fileId: request.fileId, time: position, duration: duration, title: title, poster: request.poster) }
@@ -268,8 +321,8 @@ final class PlayerModel: ObservableObject {
   }
 
   // ------------------------------------------------------------------ interface
-  func poke() { withAnimation(.easeOut(duration: 0.2)) { controlsVisible = true }; scheduleHide() }
-  func toggleControls() { withAnimation(.easeOut(duration: 0.2)) { controlsVisible.toggle() }; if controlsVisible { scheduleHide() } }
+  func poke() { touched(); withAnimation(.easeOut(duration: 0.2)) { controlsVisible = true }; scheduleHide() }
+  func toggleControls() { touched(); withAnimation(.easeOut(duration: 0.2)) { controlsVisible.toggle() }; if controlsVisible { scheduleHide() } }
   func scheduleHide() {
     hideWork?.cancel()
     let w = DispatchWorkItem { [weak self] in

@@ -14,15 +14,16 @@ struct MPVSlider: View {
   var step: Double = 0.05
   var format: (Double) -> String = { String(format: "%.2f", $0) }
   @State private var value = 0.0
+  @State private var ready = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       HStack { Text(label); Spacer(); Text(format(value)).monospacedDigit().foregroundStyle(.secondary) }
       Slider(value: $value, in: range, step: step) { _ in }
         .tint(gold)
-        .onChange(of: value) { _, v in model.mpv.set(prop, v) }
+        .onChange(of: value) { _, v in if ready { model.tune(prop, String(v)) } }
     }
-    .onAppear { value = model.mpv.double(prop) }
+    .onAppear { value = model.mpv.double(prop); DispatchQueue.main.async { ready = true } }
   }
 }
 
@@ -56,7 +57,7 @@ struct AudioPanel: View {
     List {
       Section("Piste audio") {
         ForEach(model.tracks.filter { $0.type == "audio" }) { t in
-          Button { model.selectAudio(t.id) } label: {
+          Button { model.chooseAudio(t) } label: {
             HStack {
               Text(t.label + (t.isDefault ? "  (défaut)" : ""))
               Spacer()
@@ -64,14 +65,14 @@ struct AudioPanel: View {
             }
           }
         }
-        Text("Le choix est gardé pour l'épisode suivant.").font(.footnote).foregroundStyle(.secondary)
+        Text("Le choix est gardé pour toute la série, sur tous tes appareils.").font(.footnote).foregroundStyle(.secondary)
       }
       Section("Synchronisation") {
         MPVSlider(model: model, label: "Décalage du son", prop: "audio-delay", range: -5...5, step: 0.05) { String(format: "%+.2f s", $0) }
       }
       Section("Sortie") {
         Choice(label: "Canaux", options: [("auto-safe", "Auto"), ("stereo", "Stéréo"), ("5.1", "5.1"), ("7.1", "7.1")], selection: $channels)
-          .onChange(of: channels) { _, v in model.mpv.set("audio-channels", v) }
+          .onChange(of: channels) { _, v in model.tune("audio-channels", v) }
       }
     }
     .navigationTitle("Audio")
@@ -91,8 +92,8 @@ struct SubsPanel: View {
   var body: some View {
     List {
       Section("Sous-titres") {
-        row("Désactivés", model.sid == nil) { model.selectSub(nil) }
-        ForEach(model.tracks.filter { $0.type == "sub" }) { t in row(t.label, model.sid == t.id) { model.selectSub(t.id) } }
+        row("Désactivés", model.sid == nil) { model.chooseSub(nil) }
+        ForEach(model.tracks.filter { $0.type == "sub" }) { t in row(t.label, model.sid == t.id) { model.chooseSub(t) } }
         Button { importing = true } label: { Label("Ajouter un fichier…", systemImage: "doc.badge.plus") }
       }
       Section("Seconde ligne (deux langues à la fois)") {
@@ -106,11 +107,11 @@ struct SubsPanel: View {
         MPVSlider(model: model, label: "Position", prop: "sub-pos", range: 50...110, step: 1) { String(format: "%.0f", $0) }
         MPVSlider(model: model, label: "Décalage", prop: "sub-delay", range: -10...10, step: 0.05) { String(format: "%+.2f s", $0) }
         Choice(label: "Couleur", options: [("#FFFFFFFF", "Blanc"), ("#FFFFEB3B", "Jaune"), ("#FFB2EBF2", "Cyan pâle")], selection: $color)
-          .onChange(of: color) { _, v in model.mpv.set("sub-color", v) }
+          .onChange(of: color) { _, v in model.tune("sub-color", v) }
         Choice(label: "Fond", options: [("outline-and-shadow", "Contour"), ("opaque-box", "Bandeau")], selection: $border)
-          .onChange(of: border) { _, v in model.mpv.set("sub-border-style", v); model.mpv.set("sub-back-color", "#99000000") }
-        Toggle("Gras", isOn: $bold).onChange(of: bold) { _, v in model.mpv.set("sub-bold", v) }
-        Toggle("Imposer ce style aux ASS (animés)", isOn: $force).onChange(of: force) { _, v in model.mpv.set("sub-ass-override", v ? "force" : "scale") }
+          .onChange(of: border) { _, v in model.tune("sub-border-style", v); model.mpv.set("sub-back-color", "#99000000") }
+        Toggle("Gras", isOn: $bold).onChange(of: bold) { _, v in model.tune("sub-bold", v ? "yes" : "no") }
+        Toggle("Imposer ce style aux ASS (animés)", isOn: $force).onChange(of: force) { _, v in model.tune("sub-ass-override", v ? "force" : "scale") }
       }
     }
     .tint(gold)
@@ -123,6 +124,7 @@ struct SubsPanel: View {
     }
     .onAppear {
       model.refreshTracks()
+      color = model.mpv.string("sub-color").uppercased()
       border = model.mpv.string("sub-border-style")
       bold = model.mpv.flag("sub-bold")
       force = model.mpv.string("sub-ass-override") == "force"
@@ -167,9 +169,9 @@ struct ImagePanel: View {
         Choice(label: "HDR → SDR", options: [("auto", "Auto"), ("bt.2390", "BT.2390"), ("spline", "Spline"), ("st2094-40", "HDR10+"), ("hable", "Hable")], selection: $settings.toneMapping)
           .onChange(of: settings.toneMapping) { _, v in model.mpv.set("tone-mapping", v) }
         Choice(label: "Agrandissement", options: [("ewa_lanczossharp", "Lanczos net"), ("ewa_lanczos", "Lanczos"), ("spline36", "Spline"), ("bilinear", "Rapide")], selection: $scaler)
-          .onChange(of: scaler) { _, v in model.mpv.set("scale", v) }
+          .onChange(of: scaler) { _, v in model.tune("scale", v) }
         Choice(label: "Désentrelacement", options: [("auto", "Auto"), ("yes", "Oui"), ("no", "Non")], selection: $deint)
-          .onChange(of: deint) { _, v in model.mpv.set("deinterlace", v) }
+          .onChange(of: deint) { _, v in model.tune("deinterlace", v) }
         Toggle("Décodage matériel (VideoToolbox)", isOn: $settings.hwdec).onChange(of: settings.hwdec) { _, v in model.mpv.set("hwdec", v ? "videotoolbox" : "no") }
       }
     }
@@ -182,18 +184,13 @@ struct ImagePanel: View {
 // ------------------------------------------------------------------ Son
 struct SoundPanel: View {
   @ObservedObject var model: PlayerModel
-  @State private var norm = false
-  @State private var night = false
-  @State private var dialog = false
   @State private var eq: [Double] = Array(repeating: 0, count: 10)
-  private let freqs = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+  private let freqs = PlayerModel.eqFreqs
 
   var body: some View {
     List {
       Section("Traitement") {
-        Toggle("Normaliser le volume", isOn: $norm)
-        Toggle("Mode nuit (explosions adoucies)", isOn: $night)
-        Toggle("Dialogues renforcés (5.1 / 7.1)", isOn: $dialog)
+        Toggle("Volume égal", isOn: Binding(get: { model.norm }, set: { model.norm = $0; model.objectWillChange.send() }))
         MPVSlider(model: model, label: "Volume", prop: "volume", range: 0...200, step: 1) { String(format: "%.0f %%", $0) }
       }
       Section("Égaliseur") {
@@ -214,20 +211,8 @@ struct SoundPanel: View {
     }
     .tint(gold)
     .navigationTitle("Son")
-    .onChange(of: norm) { _, _ in apply() }
-    .onChange(of: night) { _, _ in apply() }
-    .onChange(of: dialog) { _, _ in apply() }
-    .onChange(of: eq) { _, _ in apply() }
-  }
-
-  private func apply() {
-    var f: [String] = []
-    if dialog { f.append("lavfi=[pan=stereo|FL=0.5*FC+0.3*FL+0.2*BL|FR=0.5*FC+0.3*FR+0.2*BR]") }
-    let bands = zip(freqs, eq).filter { abs($0.1) > 0.05 }.map { "equalizer=f=\($0.0):t=o:w=1:g=\(String(format: "%.1f", $0.1))" }
-    if !bands.isEmpty { f.append("lavfi=[\(bands.joined(separator: ","))]") }
-    if night { f.append("lavfi=[acompressor=threshold=-24dB:ratio=6:attack=5:release=200:makeup=6]") }
-    if norm { f.append("lavfi=[dynaudnorm=f=250:g=15:p=0.9]") }
-    model.mpv.set("af", f.joined(separator: ","))
+    .onAppear { eq = model.eq }
+    .onChange(of: eq) { _, v in model.eq = v }
   }
 }
 
@@ -241,7 +226,7 @@ struct PlaybackPanel: View {
         ScrollView(.horizontal, showsIndicators: false) {
           HStack {
             ForEach([0.5, 0.75, 1.0, 1.1, 1.25, 1.5, 2.0], id: \.self) { v in
-              Button(String(format: "×%.2g", v)) { model.setSpeed(v) }
+              Button(times(v)) { model.setSpeed(v) }
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 .background(abs(model.speed - v) < 0.001 ? gold : Color.white.opacity(0.1), in: Capsule())
                 .foregroundStyle(abs(model.speed - v) < 0.001 ? .black : .white)
@@ -258,14 +243,6 @@ struct PlaybackPanel: View {
         Button(model.ab.0 == nil ? "Boucle A-B : poser le début" : model.ab.1 == nil ? "Poser la fin de la boucle" : "Retirer la boucle") { model.abLoop() }
         Button { model.mpv.command(["screenshot-to-file", NSTemporaryDirectory() + "p12.png", "video"]); saveShot() } label: { Label("Capture dans Photos", systemImage: "camera") }
       }
-      Section("Minuterie") {
-        HStack {
-          ForEach([15, 30, 45, 60, 90], id: \.self) { m in
-            Button("\(m) min") { model.sleepAt = Date().addingTimeInterval(Double(m) * 60); model.show(toast: "Pause dans \(m) min") }.buttonStyle(.bordered)
-          }
-        }
-        if model.sleepAt != nil { Button("Annuler la minuterie", role: .destructive) { model.sleepAt = nil } }
-      }
       if !model.chapters.isEmpty {
         Section("Chapitres") {
           ForEach(model.chapters.indices, id: \.self) { i in
@@ -275,7 +252,6 @@ struct PlaybackPanel: View {
       }
       Section("Enchaînement") {
         Toggle("Passer l'intro sans demander", isOn: $settings.autoSkipIntro)
-        Toggle("Épisode suivant automatique", isOn: $settings.autoNext)
         Toggle("Gestes (luminosité, volume, avance)", isOn: $settings.gestures)
         Stepper("Saut : \(Int(settings.seekStep)) s", value: $settings.seekStep, in: 5...30, step: 5)
       }

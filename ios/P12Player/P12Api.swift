@@ -12,6 +12,8 @@ struct ServerTracks: Decodable {
   let subOffset: Double?
   /// VF : passages traduits rangés dans un fichier à part
   let forcedSub: Bool?
+  /// sous-titres français complets disponibles sur le PC, même absents de la vidéo telle quelle
+  let hasFullSub: Bool?
 
   var sideSub: Bool { forcedSub == true || sub == "externe" }
   var audioIsFrench: Bool { audios?.first { $0.index == audio }?.lang == "fr" }
@@ -27,7 +29,7 @@ struct Segments: Decodable {
   /// analyse pas encore finie sur le PC : à redemander
   let pending: Bool?
 }
-struct NextFile: Decodable { let id: String; let name: String }
+struct NextFile: Decodable { let id: String; let name: String; let ep: EpNumber?; let show: String?; let epTitle: String?; let epFr: String? }
 struct TrickMeta: Decodable { let interval: Double; let w: Int; let h: Int; let cols: Int; let rows: Int; let count: Int }
 
 final class P12Api {
@@ -103,6 +105,30 @@ final class P12Api {
   func tracks(_ fileId: String) async -> ServerTracks? { await get("/api/tracks/\(fileId)?pid=\(profileId ?? "")", as: ServerTracks.self) }
   func segments(_ fileId: String) async -> Segments? { await get("/api/segments/\(fileId)?obj=1", as: Segments.self) }
   func next(_ fileId: String) async -> NextFile? { await get("/api/library/\(fileId)/next", as: NextFile.self) }
+  // lib/lecteur.js : réglages du profil, mémoire de la série, épisodes de la saison
+  func lecteur(_ fileId: String) async -> Lec? { await get("/api/lecteur/\(fileId)", as: Lec.self) }
+  func episodes(_ fileId: String) async -> [EpInfo] { await get("/api/lecteur/\(fileId)/episodes", as: [EpInfo].self) ?? [] }
+  func post(_ path: String, _ body: [String: Any]) { session.dataTask(with: request(path, method: "POST", body: body)).resume() }
+  /// synchro automatique des sous-titres : le PC compare la voix et le texte, et ne répond un décalage que s'il est sûr
+  func autoSync(_ fileId: String, lang: String) async -> Double? {
+    var r = request("/api/subsync/\(fileId)", method: "POST", body: ["pid": profileId ?? "", "auto": true, "audioLang": lang, "sub": "full"])
+    r.timeoutInterval = 300
+    guard let (d, resp) = try? await session.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+    return o["offset"] as? Double
+  }
+  /// sous-titres français complets, copiés dans un fichier : l'image n'attend jamais
+  func fullSub(_ fileId: String) async -> String? {
+    var r = request("/api/subtitles/\(fileId)?pid=\(profileId ?? "")&sub=full")
+    r.timeoutInterval = 200
+    guard let (d, resp) = try? await session.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+    let f = NSTemporaryDirectory() + "p12-complets-\(fileId.filter { $0.isLetter || $0.isNumber }).vtt"
+    return FileManager.default.createFile(atPath: f, contents: d) ? f : nil
+  }
+  func picture(_ u: String) async -> Data? {
+    if u.hasPrefix("/") { return await data(u) }
+    guard let x = URL(string: u), let (d, _) = try? await URLSession.shared.data(from: x) else { return nil }
+    return d
+  }
   func trick(_ fileId: String) async -> TrickMeta? { await get("/api/trick/\(fileId)", as: TrickMeta.self) }
 
   func savedPosition(_ fileId: String) async -> Double? {
