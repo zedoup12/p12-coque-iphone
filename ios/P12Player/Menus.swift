@@ -176,7 +176,7 @@ struct SimplePanel: View {
       MenuSwitch(title: "Épisode suivant tout seul", accent: accent, on: model.autoNext) { model.setAutoNext($0) }
     }
     MenuRow(title: "Arrêt automatique", value: model.sleepName, more: true, accent: accent) { sheet = .sleep }
-    MenuRow(title: "Envoyer sur une télé", more: true, accent: accent) { model.airplay() }
+    MenuRow(title: "Envoyer vers", more: true, accent: accent) { model.airplay() }
     if model.advanced { MenuRow(title: "Réglages avancés", more: true, accent: accent) { sheet = .advanced } }
   }
 
