@@ -1,5 +1,5 @@
 // Pont Tauri → lecteur natif iPhone / iPad.
-// Commandes appelées par src/mobile.rs : play, cookie, device, chromecasts, awake, info, openUrl.
+// Commandes appelées par src/mobile.rs : play, stop, cookie, device, chromecasts, awake, info, openUrl.
 // Le lecteur vit dans l'app (MPVKit) : on l'appelle par le runtime Objective-C
 // (classe P12NativeLauncher, méthode de classe play:from:), sans dépendance de module.
 import Foundation
@@ -53,6 +53,14 @@ class P12PlayerPlugin: Plugin {
         _ = cls.perform(NSSelectorFromString("play:from:"), with: text as NSString, with: host)
         invoke.resolve()
       }
+    }
+  }
+
+  /// Changer d'appareil : ferme le lecteur ouvert (sans effet s'il n'y en a pas)
+  @objc public func stop(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      if let cls = NSClassFromString("P12NativeLauncher") as? NSObject.Type { _ = cls.perform(NSSelectorFromString("stop")) }
+      invoke.resolve()
     }
   }
 

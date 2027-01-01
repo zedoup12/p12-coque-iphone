@@ -22,6 +22,14 @@ struct PlayArgs: Decodable {
 
 @objc(P12NativeLauncher)
 public final class P12NativeLauncher: NSObject {
+  private static weak var current: PlayerViewController?
+
+  /// La vidéo continue sur un autre appareil : le lecteur se ferme, le site est prévenu comme d'habitude
+  @MainActor @objc(stop)
+  public static func stop() {
+    current?.model?.close()
+  }
+
   @objc(play:from:)
   public static func play(_ json: NSString, from host: UIViewController) {
     guard let data = (json as String).data(using: .utf8),
@@ -32,6 +40,7 @@ public final class P12NativeLauncher: NSObject {
       NotificationCenter.default.post(name: Notification.Name("P12NativeClosed"), object: nil, userInfo: airplay.map { ["airplay": $0] })
     }
     vc.modalPresentationStyle = .fullScreen
+    current = vc
     host.present(vc, animated: true)
   }
 }

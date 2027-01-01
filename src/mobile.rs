@@ -34,6 +34,8 @@ fn call(app: &AppHandle, _: &str, _: impl serde::Serialize) -> Result<Value, Str
 }
 
 pub fn play(app: &AppHandle, job: Job) -> Result<(), String> { call(app, "play", job).map(|_| ()) }
+/// Ferme le lecteur natif : la vidéo continue sur un autre appareil
+pub fn stop(app: &AppHandle) -> Result<(), String> { call(app, "stop", json!({})).map(|_| ()) }
 pub fn open_url(app: &AppHandle, url: String) -> Result<(), String> { call(app, "openUrl", json!({ "url": url })).map(|_| ()) }
 /// Accès retenu par la page du site : « valeur » ou « valeur; p12door=… » (suite de l'en-tête « Cookie: p12auth= »)
 pub fn cookie(app: &AppHandle) -> Option<String> { call(app, "cookie", json!({})).ok()?["cookie"].as_str().map(str::to_string) }

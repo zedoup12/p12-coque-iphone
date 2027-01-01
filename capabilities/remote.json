@@ -4,5 +4,5 @@
   "description": "Autorise le site P12Stream (et seulement lui) à appeler le lecteur natif",
   "windows": ["main"],
   "remote": { "urls": ["https://p12stream.fr/*", "https://www.p12stream.fr/*"] },
-  "permissions": ["core:default", "allow-native-play", "allow-app-info", "allow-open-url", "allow-discord-profile", "allow-remind"]
+  "permissions": ["core:default", "allow-native-play", "allow-native-stop", "allow-app-info", "allow-open-url", "allow-discord-profile", "allow-remind"]
 }

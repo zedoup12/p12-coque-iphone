@@ -426,7 +426,7 @@ final class PlayerViewController: UIViewController {
   private let request: PlayRequestArgs
   private let onClose: ([String: Any]?) -> Void
   private let metalLayer = MPVMetalLayer()
-  private var model: PlayerModel?
+  private(set) var model: PlayerModel?
 
   init(api: P12Api, request: PlayRequestArgs, onClose: @escaping ([String: Any]?) -> Void) {
     self.api = api

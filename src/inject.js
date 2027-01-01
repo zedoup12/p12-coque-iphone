@@ -39,6 +39,9 @@
     setTimeout(() => clearInterval(t), 30000);
   }
 
+  // changer d'appareil (site, AP) : ferme le lecteur natif quand la vidéo continue ailleurs
+  window.__p12stop = () => invoke('native_stop');
+
   // Bouton AirPlay du lecteur natif : la vidéo continue dans le lecteur du site, qui sait l'envoyer à la télé.
   window.__p12airplay = v => {
     if (!web || !v || !v.fileId) return;

@@ -11,7 +11,7 @@ use api::{Session, Who};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri::{utils::config::BackgroundThrottlingPolicy, WebviewUrl, WebviewWindowBuilder};
 
 const SERVER: &str = "https://p12stream.fr/";
 
@@ -56,6 +56,12 @@ async fn native_play(app: tauri::AppHandle, req: PlayRequest) -> Result<(), Stri
         let gate = Session::new(SERVER, who).and_then(|s| direct::open(&s, &req.file_id));
         mobile::play(&app, Job { base: SERVER.into(), cookie, gate, req })
     }).await.map_err(|e| e.to_string())?
+}
+
+/// Changer d'appareil : le lecteur se ferme quand la vidéo continue ailleurs
+#[tauri::command]
+async fn native_stop(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || mobile::stop(&app)).await.map_err(|e| e.to_string())?
 }
 
 /// Profil choisi sur le site et son jeton (même commande que l'appli Windows, qui s'en sert aussi pour Discord)
@@ -111,12 +117,14 @@ pub fn run() {
     }
     tauri::Builder::default()
         .plugin(mobile::plugin())
-        .invoke_handler(tauri::generate_handler![native_play, app_info, open_url, discord_profile, remind])
+        .invoke_handler(tauri::generate_handler![native_play, native_stop, app_info, open_url, discord_profile, remind])
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(SERVER.parse()?))
                 .initialization_script(include_str!("inject.js"))
                 // les deux vont ensemble, sinon iOS bloque inject.js : on suit ce que dit Info.plist
                 .limit_navigations_to_app_bound_domains(app_bound())
+                // sous le lecteur vidéo, la page reste éveillée : elle reçoit les ordres des autres appareils
+                .background_throttling(BackgroundThrottlingPolicy::Disabled)
                 .build()?;
             relay_spawn(app.handle().clone());
             Ok(())
