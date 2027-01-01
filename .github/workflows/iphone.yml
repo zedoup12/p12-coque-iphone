@@ -53,4 +53,7 @@ jobs:
           ls -la dist
 
       - name: Publier le fichier
-        run: gh release create "iphone-$(( ${{ github.run_number }} + 1 ))" dist/P12Stream-ios.ipa --prerelease --title "P12Stream iPhone $(node -p 'require("./tauri.conf.json").version')" --notes "Fichier non signé, iOS 17 et plus."
+        # numéro suivant la dernière publication, même faite à la main
+        run: |
+          N=$(gh release list --limit 100 --json tagName --jq '[.[].tagName | select(startswith("iphone-")) | ltrimstr("iphone-") | tonumber] | max // 0')
+          gh release create "iphone-$(( N + 1 ))" dist/P12Stream-ios.ipa --prerelease --title "P12Stream iPhone $(node -p 'require("./tauri.conf.json").version')" --notes "Fichier non signé, iOS 17 et plus."
